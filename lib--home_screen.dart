@@ -1,377 +1,356 @@
+import 'dart:async';
+
+import 'package:fitbit_air/fitbit_air.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import 'apps_screen.dart';
+import 'rules_screen.dart';
 import 'services.dart';
 import 'theme.dart';
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({
-    super.key,
-    required this.state,
-    required this.onOpenRules,
-    required this.onFindAir,
-  });
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, required this.state});
   final AppState state;
-  final VoidCallback onOpenRules;
-  final VoidCallback onFindAir;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  String? relayMessage;
+  StreamSubscription<AirFinderReading>? _finder;
+  double? signal;
+
+  AppState get state => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    if (state.batteryPercent == null && state.bluetoothOk) {
+      state.readBattery();
+    }
+  }
+
+  @override
+  void dispose() {
+    _finder?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _toggleRelay(bool on) async {
+    final err = await state.setRelay(on);
+    if (!mounted) return;
+    setState(() => relayMessage = err);
+  }
+
+  void _startFinder() {
+    if (_finder != null || !state.bluetoothOk) return;
+    _finder = FitbitAir.watchProximity().listen(
+      (r) {
+        if (mounted) setState(() => signal = r.strength);
+      },
+      onError: (Object _) {
+        if (mounted) setState(() => signal = null);
+      },
+    );
+  }
+
+  void _stopFinder() {
+    _finder?.cancel();
+    _finder = null;
+    if (mounted) setState(() => signal = null);
+  }
+
+  String _time(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: state,
       builder: (context, _) {
-        return RefreshIndicator(
-          onRefresh: state.refreshAir,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              _header(context),
-              const SizedBox(height: 12),
-              _relayCard(),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 158,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: _batteryTile()),
-                    const SizedBox(width: 12),
-                    Expanded(child: _todayTile()),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 132,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: _quietTile()),
-                    const SizedBox(width: 12),
-                    Expanded(child: _findTile()),
-                  ],
-                ),
-              ),
-              _latest(),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _header(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 4, 0, 0),
-        child: Row(
+        final accent = state.accent;
+        final r = state.rules;
+        final enabled = <String>[
+          for (final e in r.appPulses.entries)
+            if (e.value > 0) e.key,
+        ];
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: AirColors.accent.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(CupertinoIcons.waveform,
-                  size: 18, color: AirColors.accent),
-            ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Text('Air Ring',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            ),
-            IconButton(
-              icon: const Icon(CupertinoIcons.info, size: 22),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  backgroundColor: AirColors.surface,
-                  title: const Text('About Air Ring'),
-                  content: const Text(
-                    'Buzzes your Fitbit Air for the apps and calls you choose. '
-                    'It uses an unofficial Bluetooth interface, so a Fitbit Air firmware update could break it.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: const Text('OK'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
+            const Text('Home', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 16),
 
-  Widget _relayCard() {
-    final on = state.relayOn;
-    final sub = StringBuffer(
-        'For ${state.rules.enabledCount} ${state.rules.enabledCount == 1 ? 'app' : 'apps'}');
-    if (state.rules.callsOn) sub.write(' and calls');
-    return AirCard(
-      color: on ? AirColors.accent.withValues(alpha: 0.16) : null,
-      child: Row(
-        children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                  color: on ? AirColors.accent : AirColors.textDim, width: 2),
-            ),
-            child: Icon(CupertinoIcons.dot_radiowaves_left_right,
-                color: on ? AirColors.accent : AirColors.textDim),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(on ? 'Notifications on' : 'Notifications off',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 16)),
-                const SizedBox(height: 2),
-                Text(sub.toString(),
-                    style: TextStyle(color: AirColors.textDim, fontSize: 12)),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: !state.airChecked
-                            ? AirColors.textDim
-                            : (state.airPaired
-                                ? AirColors.good
-                                : AirColors.warn),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      !state.airChecked
-                          ? 'Not checked'
-                          : (state.airPaired ? 'Connected' : 'Air not found'),
-                      style: TextStyle(color: AirColors.textDim, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          Switch(value: on, onChanged: state.setRelay),
-        ],
-      ),
-    );
-  }
-
-  Widget _batteryTile() {
-    final pct = state.batteryPct;
-    return AirCard(
-      onTap: state.refreshAir,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Air battery',
-              style: TextStyle(color: AirColors.textDim, fontSize: 12)),
-          const SizedBox(height: 8),
-          Text(pct == null ? '--' : '$pct%',
-              style:
-                  const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: pct == null ? 0 : pct / 100,
-              minHeight: 6,
-              backgroundColor: AirColors.surface2,
-              color: AirColors.accent,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            pct == null
-                ? 'Tap to read'
-                : (state.charging == true ? 'Charging' : 'Tap to refresh'),
-            style: TextStyle(color: AirColors.textDim, fontSize: 11),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _todayTile() {
-    final hourly = state.hourly;
-    var max = 1;
-    for (final v in hourly) {
-      if (v > max) max = v;
-    }
-    return AirCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Today',
-              style: TextStyle(color: AirColors.textDim, fontSize: 12)),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text('${state.buzzesToday}',
-                  style: const TextStyle(
-                      fontSize: 28, fontWeight: FontWeight.w800)),
-              const SizedBox(width: 6),
-              Text('buzzes',
-                  style: TextStyle(color: AirColors.textDim, fontSize: 12)),
-            ],
-          ),
-          const Spacer(),
-          SizedBox(
-            height: 30,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (final v in hourly)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 0.8),
-                      child: Container(
-                        height: 3 + 27 * (v / max),
+            // ---- notifications on / off
+            AirCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
                         decoration: BoxDecoration(
-                          color: v == 0
-                              ? AirColors.surface2
-                              : AirColors.accent,
-                          borderRadius: BorderRadius.circular(2),
+                          color: accent.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(CupertinoIcons.bell_fill, color: accent),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Notifications on your wrist',
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                            Text(
+                              state.relayOn
+                                  ? 'On · ${enabled.length} apps'
+                                  : 'Off',
+                              style: TextStyle(
+                                  color: state.relayOn ? accent : AirColors.textDim,
+                                  fontSize: 13),
+                            ),
+                          ],
                         ),
                       ),
+                      Switch(value: state.relayOn, onChanged: _toggleRelay),
+                    ],
+                  ),
+                  if (enabled.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final p in enabled)
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: colorFor(p).withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(iconFor(p), size: 17, color: colorFor(p)),
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (relayMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(relayMessage!,
+                          style: const TextStyle(color: Color(0xFFFF6B6B), fontSize: 12)),
+                    ),
+                ],
+              ),
+            ),
+
+            // ---- Air battery
+            const SectionLabel('Your Air'),
+            AirCard(
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(CupertinoIcons.battery_full, color: accent),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          state.batteryPercent == null
+                              ? (state.batteryBusy ? 'Reading…' : 'Battery')
+                              : '${state.batteryPercent}%${state.onCharger == true ? ' · charging' : ''}',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          state.batteryError ?? 'Fitbit Air',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: state.batteryError != null
+                                  ? const Color(0xFFFF6B6B)
+                                  : AirColors.textDim,
+                              fontSize: 12),
+                        ),
+                      ],
                     ),
                   ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _quietTile() {
-    final r = state.rules;
-    return AirCard(
-      onTap: onOpenRules,
-      color: r.quietOn ? AirColors.accent.withValues(alpha: 0.22) : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(CupertinoIcons.moon_fill,
-              size: 22,
-              color: r.quietOn ? AirColors.accent : AirColors.textDim),
-          const SizedBox(height: 14),
-          const Text('Quiet hours',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-          const SizedBox(height: 2),
-          Text(
-            r.quietOn
-                ? 'On · ${fmtMinutes(r.quietStart)} – ${fmtMinutes(r.quietEnd)}'
-                : 'Off',
-            style: TextStyle(color: AirColors.textDim, fontSize: 11),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _findTile() => AirCard(
-        onTap: onFindAir,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(CupertinoIcons.scope, size: 22, color: AirColors.accent),
-            const SizedBox(height: 14),
-            const Text('Find my Air',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-            const SizedBox(height: 2),
-            Text('Ring it or follow the signal',
-                style: TextStyle(color: AirColors.textDim, fontSize: 11)),
-          ],
-        ),
-      );
-
-  Widget _latest() {
-    final items = state.history.take(8).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 22, 4, 10),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text('Latest',
-                    style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              ),
-              Text('${state.buzzesToday} buzzed · ${state.quietToday} quiet',
-                  style: TextStyle(color: AirColors.textDim, fontSize: 12)),
-            ],
-          ),
-        ),
-        if (items.isEmpty)
-          AirCard(
-            child: Text(
-              'Nothing yet. Buzzes and quiet ones will show up here.',
-              style: TextStyle(color: AirColors.textDim, fontSize: 13),
-            ),
-          )
-        else
-          AirCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            child: Column(
-              children: [
-                for (var i = 0; i < items.length; i++) ...[
-                  _historyRow(items[i]),
-                  if (i < items.length - 1)
-                    Divider(height: 1, color: AirColors.surface2),
+                  IconButton(
+                    onPressed: state.batteryBusy ? null : state.readBattery,
+                    icon: Icon(CupertinoIcons.refresh, color: accent),
+                  ),
                 ],
-              ],
+              ),
             ),
-          ),
-      ],
-    );
-  }
 
-  Widget _historyRow(BuzzEntry e) {
-    final status = e.quiet
-        ? 'Quiet · ${e.note}'
-        : 'Buzzed · ${pulseLabel(e.pulses)}';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        children: [
-          Opacity(
-            opacity: e.quiet ? 0.5 : 1,
-            child: AppIcon(state: state, pkg: e.pkg, label: e.app, size: 36),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(e.app,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 14)),
-                Text(status,
-                    style: TextStyle(color: AirColors.textDim, fontSize: 12)),
-              ],
+            // ---- today's buzzes
+            const SectionLabel("Today's buzzes"),
+            AirCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('${state.buzzesToday}',
+                          style: TextStyle(
+                              fontSize: 40, fontWeight: FontWeight.w700, color: accent, height: 1)),
+                      const SizedBox(width: 8),
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 4),
+                        child: Text('sent to your Air',
+                            style: TextStyle(color: AirColors.textDim, fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                  if (state.recent.isNotEmpty) const SizedBox(height: 14),
+                  for (final b in state.recent.take(5))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                                color: colorFor(b.pkg), shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              b.app,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  color: colorFor(b.pkg),
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13),
+                            ),
+                          ),
+                          if (!b.ok)
+                            const Padding(
+                              padding: EdgeInsets.only(right: 8),
+                              child: Text('not confirmed',
+                                  style: TextStyle(color: AirColors.textDim, fontSize: 11)),
+                            ),
+                          Text(_time(b.at),
+                              style: const TextStyle(color: AirColors.textDim, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          Text(fmtTime(e.at),
-              style: TextStyle(color: AirColors.textDim, fontSize: 12)),
-        ],
-      ),
+
+            // ---- quiet hours
+            const SectionLabel('Quiet hours'),
+            AirCard(
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(CupertinoIcons.moon_fill, color: accent),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(r.quietOn ? 'On' : 'Off',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                        Text(
+                          r.quietOn
+                              ? '${formatMinutes(r.quietStart)} – ${formatMinutes(r.quietEnd)}'
+                              : 'Buzz at any hour',
+                          style: const TextStyle(color: AirColors.textDim, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: r.quietOn,
+                    onChanged: (v) {
+                      r.quietOn = v;
+                      state.saveRules();
+                    },
+                  ),
+                ],
+              ),
+            ),
+
+            // ---- find my Air
+            const SectionLabel('Find my Air'),
+            AirCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Strong vibrations for about 30 seconds. The Air has no speaker, so listen near hard surfaces.',
+                    style: TextStyle(color: AirColors.textDim, fontSize: 13),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: state.ringing ? AirColors.surface2 : accent,
+                        foregroundColor: state.ringing ? AirColors.text : Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      onPressed: () {
+                        if (state.ringing) {
+                          state.findRing(false);
+                          _stopFinder();
+                        } else {
+                          _startFinder();
+                          state.findRing(true).then((_) => _stopFinder());
+                        }
+                      },
+                      icon: Icon(state.ringing
+                          ? CupertinoIcons.stop_fill
+                          : CupertinoIcons.dot_radiowaves_right),
+                      label: Text(state.ringing ? 'Stop' : 'Ring my Air',
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  if (state.ringing || signal != null) ...[
+                    const SizedBox(height: 14),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: signal ?? 0,
+                        minHeight: 8,
+                        backgroundColor: AirColors.surface2,
+                        color: accent,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      signal == null ? 'Searching…' : 'Signal: stronger bar means closer',
+                      style: const TextStyle(color: AirColors.textDim, fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

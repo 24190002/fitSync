@@ -1,147 +1,113 @@
 package com.example.air_ring
 
-import android.content.Context
+import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Build
-import android.os.PowerManager
-import android.telephony.PhoneStateListener
-import android.telephony.TelephonyCallback
-import android.telephony.TelephonyManager
-import io.flutter.embedding.android.FlutterActivity
+import android.provider.Settings
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
-import java.io.ByteArrayOutputStream
 
-class MainActivity : FlutterActivity() {
-    private var legacyListener: PhoneStateListener? = null
-    private var modernCallback: Any? = null
+class MainActivity : FlutterFragmentActivity() {
+
+    private val pending = HashMap<Int, MethodChannel.Result>()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val messenger = flutterEngine.dartExecutor.binaryMessenger
-
-        MethodChannel(messenger, "air_ring/system").setMethodCallHandler { call, result ->
-            when (call.method) {
-                "isScreenOn" -> {
-                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                    result.success(pm.isInteractive)
-                }
-                "getApps" -> result.success(listApps())
-                "getIcon" -> {
-                    val pkg = call.argument<String>("package")
-                    if (pkg == null) result.success(null) else result.success(iconBytes(pkg))
-                }
-                else -> result.notImplemented()
-            }
-        }
-
-        EventChannel(messenger, "air_ring/calls").setStreamHandler(
-            object : EventChannel.StreamHandler {
-                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                    if (events != null) startCalls(events)
-                }
-
-                override fun onCancel(arguments: Any?) {
-                    stopCalls()
-                }
-            }
-        )
-    }
-
-    @Suppress("DEPRECATION")
-    private fun listApps(): List<Map<String, String>> {
-        val pm = packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val infos = if (Build.VERSION.SDK_INT >= 33) {
-            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
-        } else {
-            pm.queryIntentActivities(intent, 0)
-        }
-        val seen = HashSet<String>()
-        val out = ArrayList<Map<String, String>>()
-        for (ri in infos) {
-            val pkg = ri.activityInfo.packageName
-            if (!seen.add(pkg)) continue
-            out.add(mapOf("package" to pkg, "label" to ri.loadLabel(pm).toString()))
-        }
-        return out
-    }
-
-    private fun iconBytes(pkg: String): ByteArray? {
-        return try {
-            val d = packageManager.getApplicationIcon(pkg)
-            val size = 96
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            d.setBounds(0, 0, size, size)
-            d.draw(c)
-            val bos = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, bos)
-            bos.toByteArray()
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    private fun callStateName(state: Int): String = when (state) {
-        TelephonyManager.CALL_STATE_RINGING -> "ringing"
-        TelephonyManager.CALL_STATE_OFFHOOK -> "offhook"
-        else -> "idle"
-    }
-
-    private fun startCalls(events: EventChannel.EventSink) {
-        stopCalls()
-        try {
-            val tm = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-            if (Build.VERSION.SDK_INT >= 31) {
-                val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
-                    override fun onCallStateChanged(state: Int) {
-                        events.success(callStateName(state))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "air_ring/native")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "status" -> result.success(
+                        mapOf(
+                            "notificationAccess" to hasNotificationAccess(),
+                            "relayRunning" to (RelayService.active != null),
+                            "bluetooth" to granted(Manifest.permission.BLUETOOTH_CONNECT, 31),
+                            "postNotifications" to granted(Manifest.permission.POST_NOTIFICATIONS, 33),
+                            "phone" to granted(Manifest.permission.READ_PHONE_STATE, 1),
+                            "history" to RelayHistory.read(this),
+                            "buzzesToday" to RelayHistory.today(this),
+                        )
+                    )
+                    "openNotificationAccess" -> {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        result.success(null)
                     }
+                    "requestPermission" -> requestPermission(call.argument<String>("kind") ?: "", result)
+                    "startRelay" -> {
+                        try {
+                            RelayService.start(this)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("START_FAILED", e.message, null)
+                        }
+                    }
+                    "stopRelay" -> {
+                        RelayService.stop(this)
+                        result.success(true)
+                    }
+                    "installedApps" -> result.success(installedApps())
+                    "worker" -> {
+                        val method = call.argument<String>("method") ?: ""
+                        val args = call.argument<Any>("args")
+                        val service = RelayService.active
+                        if (service == null) result.error("RELAY_OFF", "The relay is not running.", null)
+                        else service.forward(method, args, result)
+                    }
+                    else -> result.notImplemented()
                 }
-                modernCallback = cb
-                tm.registerTelephonyCallback(mainExecutor, cb)
-            } else {
-                startLegacy(tm, events)
             }
-        } catch (e: Exception) {
-            events.error("calls", e.message, null)
-        }
     }
 
-    @Suppress("DEPRECATION")
-    private fun startLegacy(tm: TelephonyManager, events: EventChannel.EventSink) {
-        val l = object : PhoneStateListener() {
-            @Deprecated("Deprecated in Java")
-            override fun onCallStateChanged(state: Int, phoneNumber: String?) {
-                events.success(callStateName(state))
-            }
-        }
-        legacyListener = l
-        tm.listen(l, PhoneStateListener.LISTEN_CALL_STATE)
+    private fun granted(permission: String, minSdk: Int): Boolean {
+        if (Build.VERSION.SDK_INT < minSdk) return true
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     }
 
-    @Suppress("DEPRECATION")
-    private fun stopCalls() {
-        try {
-            val tm = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-            if (Build.VERSION.SDK_INT >= 31) {
-                (modernCallback as? TelephonyCallback)?.let { tm.unregisterTelephonyCallback(it) }
-            }
-            legacyListener?.let { tm.listen(it, PhoneStateListener.LISTEN_NONE) }
-        } catch (e: Exception) {
-            // Nothing to undo.
-        }
-        modernCallback = null
-        legacyListener = null
+    private fun hasNotificationAccess(): Boolean {
+        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+        return flat != null && flat.contains(packageName)
     }
 
-    override fun onDestroy() {
-        stopCalls()
-        super.onDestroy()
+    private fun requestPermission(kind: String, result: MethodChannel.Result) {
+        val (permission, minSdk, code) = when (kind) {
+            "bluetooth" -> Triple(Manifest.permission.BLUETOOTH_CONNECT, 31, 7001)
+            "notifications" -> Triple(Manifest.permission.POST_NOTIFICATIONS, 33, 7002)
+            "phone" -> Triple(Manifest.permission.READ_PHONE_STATE, 1, 7003)
+            else -> {
+                result.error("UNKNOWN", "Unknown permission $kind", null)
+                return
+            }
+        }
+        if (granted(permission, minSdk)) {
+            result.success(true)
+            return
+        }
+        pending.remove(code)?.success(false)
+        pending[code] = result
+        requestPermissions(arrayOf(permission), code)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val ok = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        pending.remove(requestCode)?.success(ok)
+    }
+
+    private fun installedApps(): List<Map<String, String>> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val seen = HashSet<String>()
+        val apps = ArrayList<Map<String, String>>()
+        for (info in packageManager.queryIntentActivities(intent, 0)) {
+            val pkg = info.activityInfo.packageName
+            if (pkg == packageName || !seen.add(pkg)) continue
+            apps.add(mapOf("package" to pkg, "label" to info.loadLabel(packageManager).toString()))
+        }
+        apps.sortBy { it["label"]!!.lowercase() }
+        return apps
     }
 }
