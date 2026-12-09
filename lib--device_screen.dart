@@ -17,6 +17,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
   bool ringing = false;
   final idCtl = TextEditingController();
   final secretCtl = TextEditingController();
+  final urlCtl = TextEditingController();
 
   @override
   void initState() {
@@ -38,6 +39,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
     widget.state.removeListener(_fill);
     idCtl.dispose();
     secretCtl.dispose();
+    urlCtl.dispose();
     super.dispose();
   }
 
@@ -191,6 +193,36 @@ class _DeviceScreenState extends State<DeviceScreen> {
                       ),
                     ],
                   ],
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'If the browser ends on "site can\'t be reached", copy its full address from the address bar, paste it here and tap Finish.',
+                  style: TextStyle(color: AirColors.textDim, fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: urlCtl,
+                  decoration: _field('Pasted browser address'),
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  maxLines: 2,
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: () async {
+                    final text = urlCtl.text;
+                    await s.saveGhCredentials(idCtl.text, secretCtl.text);
+                    await s.finishWithUrl(text);
+                    urlCtl.clear();
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AirColors.exercise,
+                    side: const BorderSide(color: AirColors.exercise),
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Text('Finish sign-in'),
                 ),
                 if (s.healthError != null) ...[
                   const SizedBox(height: 10),

@@ -46,6 +46,7 @@ class GoogleHealthClient {
   String clientSecret = '';
   String? refreshToken;
   String? _accessToken;
+  HttpServer? _server;
   DateTime _accessExpiry = DateTime.fromMillisecondsSinceEpoch(0);
 
   bool get hasCredentials => clientId.isNotEmpty && clientSecret.isNotEmpty;
@@ -106,6 +107,7 @@ class GoogleHealthClient {
     } catch (e) {
       throw HealthApiException('Could not listen on port $redirectPort: $e');
     }
+    _server = server;
 
     try {
       final codeFuture = () async {
@@ -155,30 +157,58 @@ class GoogleHealthClient {
         onTimeout: () => throw HealthApiException('Sign-in timed out.'),
       );
 
-      final res = await http.post(
-        Uri.parse('https://oauth2.googleapis.com/token'),
-        body: {
-          'code': code,
-          'client_id': clientId,
-          'client_secret': clientSecret,
-          'redirect_uri': redirectUri,
-          'grant_type': 'authorization_code',
-        },
-      );
-      final j = _decodeToken(res);
-      _accessToken = j['access_token'] as String?;
-      _accessExpiry = DateTime.now()
-          .add(Duration(seconds: ((j['expires_in'] as num?) ?? 3600).toInt() - 60));
-      final rt = j['refresh_token'] as String?;
-      if (rt == null) {
-        throw HealthApiException(
-            'Google did not return a refresh token. Remove Air Ring from your Google account permissions and try again.');
-      }
-      refreshToken = rt;
-      await _saveRefresh();
+      await _exchangeCode(code);
     } finally {
+      _server = null;
       await server.close(force: true);
     }
+  }
+
+  Future<void> _exchangeCode(String code) async {
+    final res = await http.post(
+      Uri.parse('https://oauth2.googleapis.com/token'),
+      body: {
+        'code': code,
+        'client_id': clientId,
+        'client_secret': clientSecret,
+        'redirect_uri': redirectUri,
+        'grant_type': 'authorization_code',
+      },
+    );
+    final j = _decodeToken(res);
+    _accessToken = j['access_token'] as String?;
+    _accessExpiry = DateTime.now()
+        .add(Duration(seconds: ((j['expires_in'] as num?) ?? 3600).toInt() - 60));
+    final rt = j['refresh_token'] as String?;
+    if (rt == null) {
+      throw HealthApiException(
+          'Google did not return a refresh token. Remove Air Ring from your Google account permissions and try again.');
+    }
+    refreshToken = rt;
+    await _saveRefresh();
+  }
+
+  /// Fallback: finish sign-in from the address the browser ended up on
+  /// (the "site can't be reached" page still shows it in the address bar).
+  Future<void> completeWithUrl(String pasted) async {
+    if (!hasCredentials) {
+      throw HealthApiException('Enter your client ID and client secret first.');
+    }
+    final text = pasted.trim();
+    final codeMatch = RegExp(r'[?&]code=([^&\s]+)').firstMatch(text);
+    if (codeMatch == null) {
+      final errMatch = RegExp(r'[?&]error=([^&\s]+)').firstMatch(text);
+      throw HealthApiException(errMatch != null
+          ? 'Google returned: ${Uri.decodeQueryComponent(errMatch.group(1)!)}'
+          : 'That text has no sign-in code. Copy the full address from the browser address bar.');
+    }
+    await _exchangeCode(Uri.decodeQueryComponent(codeMatch.group(1)!));
+    await cancelPending();
+  }
+
+  Future<void> cancelPending() async {
+    await _server?.close(force: true);
+    _server = null;
   }
 
   Map<String, dynamic> _decodeToken(http.Response res) {
