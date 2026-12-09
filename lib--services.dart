@@ -3,10 +3,11 @@ import 'dart:convert';
 
 import 'package:fitbit_air/fitbit_air.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:health/health.dart';
 import 'package:notification_listener_service/notification_event.dart';
 import 'package:notification_listener_service/notification_listener_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'google_health.dart';
 
 // ---------------------------------------------------------------- known apps
 
@@ -127,105 +128,20 @@ class DaySummary {
     this.exerciseMin = 0,
     this.heartRate,
     this.sleepMin = 0,
+    this.errors = const [],
   });
   final int steps;
   final double activeKcal;
   final int exerciseMin;
   final int? heartRate;
   final int sleepMin;
+  final List<String> errors;
 }
 
 class Goals {
   static const double moveKcal = 500;
   static const double exerciseMin = 30;
   static const double steps = 10000;
-}
-
-class HealthService {
-  final _health = Health();
-  bool _configured = false;
-
-  static const _types = <HealthDataType>[
-    HealthDataType.STEPS,
-    HealthDataType.ACTIVE_ENERGY_BURNED,
-    HealthDataType.WORKOUT,
-    HealthDataType.HEART_RATE,
-    HealthDataType.SLEEP_ASLEEP,
-  ];
-
-  Future<void> _configure() async {
-    if (_configured) return;
-    await _health.configure();
-    _configured = true;
-  }
-
-  Future<bool> requestAccess() async {
-    await _configure();
-    return await _health.requestAuthorization(
-      _types,
-      permissions: _types.map((_) => HealthDataAccess.READ).toList(),
-    );
-  }
-
-  Future<DaySummary> today() async {
-    await _configure();
-    final now = DateTime.now();
-    final midnight = DateTime(now.year, now.month, now.day);
-
-    final steps = await _health.getTotalStepsInInterval(midnight, now) ?? 0;
-
-    final points = await _health.getHealthDataFromTypes(
-      startTime: midnight,
-      endTime: now,
-      types: const [
-        HealthDataType.ACTIVE_ENERGY_BURNED,
-        HealthDataType.WORKOUT,
-        HealthDataType.HEART_RATE,
-      ],
-    );
-
-    double kcal = 0;
-    var exMin = 0;
-    DateTime? lastHrTime;
-    int? hr;
-    for (final p in points) {
-      final v = p.value;
-      switch (p.type) {
-        case HealthDataType.ACTIVE_ENERGY_BURNED:
-          if (v is NumericHealthValue) kcal += v.numericValue.toDouble();
-        case HealthDataType.WORKOUT:
-          exMin += p.dateTo.difference(p.dateFrom).inMinutes;
-        case HealthDataType.HEART_RATE:
-          if (v is NumericHealthValue &&
-              (lastHrTime == null || p.dateTo.isAfter(lastHrTime))) {
-            lastHrTime = p.dateTo;
-            hr = v.numericValue.round();
-          }
-        default:
-          break;
-      }
-    }
-
-    // Last night: from 18:00 yesterday until now.
-    final sleepStart = midnight.subtract(const Duration(hours: 6));
-    final sleepPoints = await _health.getHealthDataFromTypes(
-      startTime: sleepStart,
-      endTime: now,
-      types: const [HealthDataType.SLEEP_ASLEEP],
-    );
-    var sleepMin = 0;
-    for (final p in sleepPoints) {
-      sleepMin += p.dateTo.difference(p.dateFrom).inMinutes;
-    }
-
-    return DaySummary(
-      steps: steps,
-      activeKcal: kcal,
-      exerciseMin: exMin,
-      heartRate: hr,
-      sleepMin: sleepMin,
-    );
-  }
 }
 
 // --------------------------------------------------------------- app state
@@ -241,10 +157,11 @@ class RecentBuzz {
 class AppState extends ChangeNotifier {
   Rules rules = Rules();
   final air = AirService();
-  final healthSvc = HealthService();
+  final gh = GoogleHealthClient();
 
   DaySummary summary = const DaySummary();
-  bool healthReady = false;
+  bool ghBusy = false;
+  bool get healthReady => gh.signedIn;
   bool airPaired = false;
   bool notifAccess = false;
   bool relayOn = false;
@@ -272,6 +189,7 @@ class AppState extends ChangeNotifier {
         rules.appPulses[p] = p.contains('calendar') ? 2 : 1;
       }
     }
+    await gh.load();
     airPaired = await air.isPaired();
     try {
       notifAccess = await NotificationListenerService.isPermissionGranted();
@@ -291,29 +209,56 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshHealth() async {
+    if (!gh.signedIn) {
+      notifyListeners();
+      return;
+    }
+    ghBusy = true;
+    notifyListeners();
     try {
-      summary = await healthSvc.today();
-      healthReady = true;
+      final r = await gh.fetchToday();
+      summary = DaySummary(
+        steps: r.steps ?? 0,
+        activeKcal: r.activeKcal ?? 0,
+        exerciseMin: r.exerciseMin ?? 0,
+        heartRate: r.heartRate,
+        sleepMin: r.sleepMin ?? 0,
+        errors: r.errors,
+      );
       healthError = null;
     } catch (e) {
       healthError = e.toString();
     }
+    ghBusy = false;
     notifyListeners();
   }
 
-  Future<void> connectHealth() async {
+  Future<void> saveGhCredentials(String id, String secret) async {
+    await gh.saveCredentials(id.trim(), secret.trim());
+    notifyListeners();
+  }
+
+  Future<void> signInGoogle() async {
+    ghBusy = true;
+    healthError = null;
+    notifyListeners();
     try {
-      final ok = await healthSvc.requestAccess();
-      if (!ok) {
-        healthError = 'Health Connect permission was not granted.';
-        notifyListeners();
-        return;
-      }
-      await refreshHealth();
+      await gh.signIn();
     } catch (e) {
       healthError = e.toString();
+      ghBusy = false;
       notifyListeners();
+      return;
     }
+    ghBusy = false;
+    await refreshHealth();
+  }
+
+  Future<void> signOutGoogle() async {
+    await gh.signOut();
+    summary = const DaySummary();
+    healthError = null;
+    notifyListeners();
   }
 
   Future<void> refreshAir() async {
