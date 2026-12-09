@@ -1,13 +1,167 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import 'apps_screen.dart';
 import 'services.dart';
 import 'theme.dart';
 
-class RulesScreen extends StatelessWidget {
+String formatMinutes(int m) {
+  final h = (m ~/ 60) % 24;
+  final min = m % 60;
+  final suffix = h >= 12 ? 'PM' : 'AM';
+  final h12 = h % 12 == 0 ? 12 : h % 12;
+  return '$h12:${min.toString().padLeft(2, '0')} $suffix';
+}
+
+/// One app: coloured tile, name, pattern, pulse stepper and switch.
+class AppRow extends StatelessWidget {
+  const AppRow({
+    super.key,
+    required this.pkg,
+    required this.label,
+    required this.pulses,
+    required this.onChanged,
+    required this.defaultPulses,
+    this.showStepper = true,
+  });
+
+  final String pkg;
+  final String label;
+  final int pulses;
+  final int defaultPulses;
+  final bool showStepper;
+  final void Function(int pulses) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colorFor(pkg);
+    final on = pulses > 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: on ? c.withValues(alpha: 0.2) : AirColors.bg,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(iconFor(pkg), size: 20, color: on ? c : AirColors.textDim),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(on ? patternName(pulses) : 'Off',
+                    style: TextStyle(color: on ? c : AirColors.textDim, fontSize: 12)),
+              ],
+            ),
+          ),
+          if (on && showStepper) ...[
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: pulses > 1 ? () => onChanged(pulses - 1) : null,
+              icon: const Icon(CupertinoIcons.minus_circle_fill, color: AirColors.textDim),
+            ),
+            Text('$pulses', style: const TextStyle(fontWeight: FontWeight.w700)),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: pulses < 5 ? () => onChanged(pulses + 1) : null,
+              icon: Icon(CupertinoIcons.plus_circle_fill, color: c),
+            ),
+          ],
+          Switch(
+            value: on,
+            trackColor: WidgetStateProperty.resolveWith(
+              (s) => s.contains(WidgetState.selected) ? c : AirColors.surface2,
+            ),
+            onChanged: (v) => onChanged(v ? defaultPulses : 0),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Every installed app, for "Show all apps".
+class AllAppsList extends StatelessWidget {
+  const AllAppsList({super.key, required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final known = knownApps.map((a) => a.package).toSet();
+    final others = state.installed.where((a) => !known.contains(a.package)).toList();
+    if (others.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(16),
+        child: Text('No other apps found.', style: TextStyle(color: AirColors.textDim)),
+      );
+    }
+    return Column(
+      children: [
+        for (final a in others)
+          AppRow(
+            pkg: a.package,
+            label: a.label,
+            pulses: state.rules.appPulses[a.package] ?? 0,
+            defaultPulses: state.rules.defaultPulses,
+            showStepper: false,
+            onChanged: (n) => state.setApp(a.package, a.label, n),
+          ),
+      ],
+    );
+  }
+}
+
+class RulesScreen extends StatefulWidget {
   const RulesScreen({super.key, required this.state});
   final AppState state;
+
+  @override
+  State<RulesScreen> createState() => _RulesScreenState();
+}
+
+class _RulesScreenState extends State<RulesScreen> {
+  bool showAll = false;
+  String? testMessage;
+  bool testing = false;
+
+  AppState get state => widget.state;
+
+  Future<void> _pickTime(bool start) async {
+    final current = start ? state.rules.quietStart : state.rules.quietEnd;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
+    );
+    if (picked == null) return;
+    final m = picked.hour * 60 + picked.minute;
+    if (start) {
+      state.rules.quietStart = m;
+    } else {
+      state.rules.quietEnd = m;
+    }
+    state.saveRules();
+  }
+
+  Future<void> _test() async {
+    setState(() {
+      testing = true;
+      testMessage = null;
+    });
+    final err = await state.testBuzz();
+    if (!mounted) return;
+    setState(() {
+      testing = false;
+      testMessage = err ?? 'Sent. You should feel it on your wrist.';
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,219 +169,251 @@ class RulesScreen extends StatelessWidget {
       listenable: state,
       builder: (context, _) {
         final r = state.rules;
+        final accent = state.accent;
+        final installedPkgs = state.installed.map((a) => a.package).toSet();
+        final main = state.installed.isEmpty
+            ? knownApps
+            : knownApps.where((a) => installedPkgs.contains(a.package)).toList();
+        final extras = r.appPulses.entries
+            .where((e) => e.value > 0 && knownFor(e.key) == null)
+            .toList();
         return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(4, 8, 4, 4),
-              child: Text('Rules',
-                  style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 0),
-              child: Text(
-                'Choose what buzzes your Air, how it feels, and when it stays quiet.',
-                style: TextStyle(color: AirColors.textDim, fontSize: 13),
-              ),
-            ),
+            const Text('Rules', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700)),
             const SectionLabel('What buzzes'),
             AirCard(
-              padding: EdgeInsets.zero,
+              padding: const EdgeInsets.symmetric(vertical: 6),
               child: Column(
                 children: [
-                  _row(
-                    icon: CupertinoIcons.square_grid_2x2,
-                    title: 'Apps',
-                    sub: state.enabledSummary(),
-                    trailing: const Icon(CupertinoIcons.chevron_right,
-                        size: 16, color: AirColors.textDim),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                          builder: (_) => AppsScreen(state: state)),
+                  for (final a in main)
+                    AppRow(
+                      pkg: a.package,
+                      label: a.label,
+                      pulses: r.appPulses[a.package] ?? 0,
+                      defaultPulses: r.defaultPulses,
+                      onChanged: (n) => state.setApp(a.package, a.label, n),
                     ),
-                  ),
-                  Divider(height: 1, color: AirColors.surface2),
-                  _row(
-                    icon: CupertinoIcons.phone_fill,
-                    title: 'Incoming calls',
-                    sub: state.phoneGranted || !r.callsOn
-                        ? 'Rings until you answer'
-                        : 'Allow phone access in the Device tab',
-                    trailing: Switch(
-                      value: r.callsOn,
-                      onChanged: state.setCallsOn,
+                  for (final e in extras)
+                    AppRow(
+                      pkg: e.key,
+                      label: r.appLabels[e.key] ?? e.key,
+                      pulses: e.value,
+                      defaultPulses: r.defaultPulses,
+                      onChanged: (n) => state.setApp(e.key, r.appLabels[e.key] ?? e.key, n),
                     ),
+                  TextButton(
+                    onPressed: () => setState(() => showAll = !showAll),
+                    child: Text(showAll ? 'Hide other apps' : 'Show all apps',
+                        style: TextStyle(color: accent, fontWeight: FontWeight.w600)),
                   ),
+                  if (showAll) AllAppsList(state: state),
                 ],
               ),
             ),
-            const SectionLabel('How it buzzes'),
+            const SectionLabel('Phone calls'),
             AirCard(
-              padding: EdgeInsets.zero,
-              child: _row(
-                icon: CupertinoIcons.waveform,
-                title: 'Default vibration',
-                sub: pulseLabel(r.defaultPulses),
-                trailing: _stepper(
-                  value: r.defaultPulses,
-                  onChanged: (v) {
-                    r.defaultPulses = v;
-                    state.saveRules();
-                  },
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-              child: Text(
-                'The default is used unless an app sets its own in Apps.',
-                style: TextStyle(color: AirColors.textDim, fontSize: 11),
-              ),
-            ),
-            const SectionLabel('When it stays quiet'),
-            AirCard(
-              padding: EdgeInsets.zero,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _row(
-                    icon: CupertinoIcons.moon_fill,
-                    title: 'Quiet hours',
-                    sub: r.quietOn
-                        ? '${fmtMinutes(r.quietStart)} to ${fmtMinutes(r.quietEnd)} · Every day'
-                        : 'Off',
-                    trailing: Switch(
-                      value: r.quietOn,
-                      onChanged: (v) {
-                        r.quietOn = v;
-                        state.saveRules();
-                      },
-                    ),
-                  ),
-                  if (r.quietOn)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _timeButton(context, 'From', r.quietStart,
-                                (m) {
-                              r.quietStart = m;
-                              state.saveRules();
-                            }),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _timeButton(context, 'Until', r.quietEnd,
-                                (m) {
-                              r.quietEnd = m;
-                              state.saveRules();
-                            }),
-                          ),
-                        ],
+                  Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: phoneColor.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: const Icon(CupertinoIcons.phone_fill, size: 20, color: phoneColor),
                       ),
-                    ),
-                  Divider(height: 1, color: AirColors.surface2),
-                  _row(
-                    icon: CupertinoIcons.device_phone_portrait,
-                    title: 'Only when the screen is off',
-                    sub:
-                        'Stay quiet for notifications while you are using the phone. Calls still buzz.',
-                    trailing: Switch(
-                      value: r.screenOffOnly,
-                      onChanged: (v) {
-                        r.screenOffOnly = v;
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Ring on incoming calls',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            Text('Phone and WhatsApp calls. Keeps buzzing until you answer',
+                                style: TextStyle(color: AirColors.textDim, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: r.callsOn,
+                        trackColor: WidgetStateProperty.resolveWith(
+                          (s) => s.contains(WidgetState.selected) ? phoneColor : AirColors.surface2,
+                        ),
+                        onChanged: (v) {
+                          r.callsOn = v;
+                          state.saveRules();
+                          if (v && !state.phoneOk) state.requestPermission('phone');
+                        },
+                      ),
+                    ],
+                  ),
+                  if (r.callsOn) ...[
+                    const SizedBox(height: 14),
+                    SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: 'heartbeat', label: Text('Heartbeat')),
+                        ButtonSegment(value: 'steady', label: Text('Steady')),
+                      ],
+                      selected: {r.callStyle},
+                      onSelectionChanged: (s) {
+                        r.callStyle = s.first;
                         state.saveRules();
                       },
                     ),
+                    if (!state.phoneOk)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: GestureDetector(
+                          onTap: () => state.requestPermission('phone'),
+                          child: Text(
+                            'Allow phone access so Air Ring knows a call is ringing.',
+                            style: TextStyle(color: accent, fontSize: 12),
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            const SectionLabel('Air alerts'),
+            AirCard(
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Battery and connection',
+                            style: TextStyle(fontWeight: FontWeight.w600)),
+                        Text('Phone alert when the Air is low (20%, 10%) or out of reach',
+                            style: TextStyle(color: AirColors.textDim, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: r.alertsOn,
+                    onChanged: (v) {
+                      r.alertsOn = v;
+                      state.saveRules();
+                    },
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-            AirButton(
-              label: 'Test vibration',
-              icon: CupertinoIcons.waveform,
-              outlined: true,
-              onPressed: () => state.air.buzz(r.defaultPulses),
+            const SectionLabel('New apps start with'),
+            AirCard(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(patternName(r.defaultPulses),
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                  IconButton(
+                    onPressed: r.defaultPulses > 1
+                        ? () {
+                            r.defaultPulses--;
+                            state.saveRules();
+                          }
+                        : null,
+                    icon: const Icon(CupertinoIcons.minus_circle_fill, color: AirColors.textDim),
+                  ),
+                  Text('${r.defaultPulses}',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  IconButton(
+                    onPressed: r.defaultPulses < 5
+                        ? () {
+                            r.defaultPulses++;
+                            state.saveRules();
+                          }
+                        : null,
+                    icon: Icon(CupertinoIcons.plus_circle_fill, color: accent),
+                  ),
+                ],
+              ),
+            ),
+            const SectionLabel('Quiet hours'),
+            AirCard(
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text('Stay quiet at night',
+                            style: TextStyle(fontWeight: FontWeight.w600)),
+                      ),
+                      Switch(
+                        value: r.quietOn,
+                        onChanged: (v) {
+                          r.quietOn = v;
+                          state.saveRules();
+                        },
+                      ),
+                    ],
+                  ),
+                  if (r.quietOn) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _pickTime(true),
+                            child: Text('From ${formatMinutes(r.quietStart)}'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _pickTime(false),
+                            child: Text('To ${formatMinutes(r.quietEnd)}'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 10),
+                      child: Text('Phone calls still ring during quiet hours.',
+                          style: TextStyle(color: AirColors.textDim, fontSize: 12)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SectionLabel('Test'),
+            AirCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      onPressed: testing ? null : _test,
+                      child: Text(testing ? 'Sending…' : 'Send a test buzz',
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  if (testMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text(testMessage!,
+                          style: const TextStyle(color: AirColors.textDim, fontSize: 12)),
+                    ),
+                ],
+              ),
             ),
           ],
         );
       },
-    );
-  }
-
-  Widget _row({
-    required IconData icon,
-    required String title,
-    required String sub,
-    Widget? trailing,
-    VoidCallback? onTap,
-  }) =>
-      InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              Icon(icon, size: 22, color: AirColors.accent),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 14)),
-                    const SizedBox(height: 2),
-                    Text(sub,
-                        style: TextStyle(
-                            color: AirColors.textDim, fontSize: 12)),
-                  ],
-                ),
-              ),
-              if (trailing != null) ...[const SizedBox(width: 8), trailing],
-            ],
-          ),
-        ),
-      );
-
-  Widget _stepper(
-          {required int value, required ValueChanged<int> onChanged}) =>
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(CupertinoIcons.minus_circle_fill,
-                color: AirColors.textDim),
-            onPressed: value > 1 ? () => onChanged(value - 1) : null,
-          ),
-          Text('$value',
-              style:
-                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(CupertinoIcons.plus_circle_fill,
-                color: AirColors.accent),
-            onPressed: value < 5 ? () => onChanged(value + 1) : null,
-          ),
-        ],
-      );
-
-  Widget _timeButton(BuildContext context, String label, int minutes,
-      ValueChanged<int> onPicked) {
-    final t = TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60);
-    return OutlinedButton(
-      onPressed: () async {
-        final picked = await showTimePicker(context: context, initialTime: t);
-        if (picked != null) onPicked(picked.hour * 60 + picked.minute);
-      },
-      style: OutlinedButton.styleFrom(
-        foregroundColor: Colors.white,
-        side: BorderSide(color: AirColors.surface2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      child: Text('$label  ${t.format(context)}'),
     );
   }
 }

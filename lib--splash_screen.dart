@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-/// Dark splash with a drawn Fitbit Air (screenless pod on a soft band),
-/// haptic ripples pulsing out of it, then the app name.
+/// Black splash with the Fitbit Air band picture, haptic ripples pulsing
+/// out from behind it in the chosen band colour, then the app name.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, required this.onDone});
   final VoidCallback onDone;
@@ -59,9 +59,23 @@ class _SplashScreenState extends State<SplashScreen>
                   child: Transform.scale(
                     scale: 0.9 + 0.1 * appear,
                     child: SizedBox(
-                      width: 300,
-                      height: 260,
-                      child: CustomPaint(painter: AirPainter(t, AirColors.accent)),
+                      width: 340,
+                      height: 340,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CustomPaint(
+                            size: const Size(340, 340),
+                            painter: _AirPainter(t, AirColors.accent),
+                          ),
+                          Image.asset(
+                            'assets/bands/splash_band.png',
+                            width: 190,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const SizedBox(),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -100,97 +114,42 @@ class _SplashScreenState extends State<SplashScreen>
   }
 }
 
-class AirPainter extends CustomPainter {
-  AirPainter(this.t, this.accent, {this.rippleSpeed = 2.4});
+/// Haptic ripples and a soft glow pulsing out from behind the band.
+class _AirPainter extends CustomPainter {
+  _AirPainter(this.t, this.color);
   final double t;
-  final Color accent;
-  final double rippleSpeed;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
 
-    // Haptic ripples behind the band.
-    for (var k = 0; k < 3; k++) {
-      final phase = ((t * rippleSpeed) + k / 3) % 1.0;
-      final r = 46 + phase * 100;
-      final a = (1 - phase) * 0.45;
+    for (var k = 0; k < 4; k++) {
+      final phase = ((t * 2.4) + k / 4) % 1.0;
+      final r = 70 + phase * 100;
+      final a = (1 - phase) * 0.5;
       canvas.drawCircle(
         c,
         r,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.5
-          ..color = accent.withValues(alpha: a),
+          ..color = color.withValues(alpha: a),
       );
     }
 
-    // Soft glow under the pod.
     final pulse = 0.5 + 0.5 * math.sin(t * math.pi * 6);
     canvas.drawCircle(
       c,
-      70,
+      130,
       Paint()
         ..shader = RadialGradient(colors: [
-          accent.withValues(alpha: 0.18 + 0.12 * pulse),
+          color.withValues(alpha: 0.22 + 0.14 * pulse),
           Colors.transparent,
-        ]).createShader(Rect.fromCircle(center: c, radius: 70)),
-    );
-
-    // Band.
-    final bandRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: c, width: 250, height: 44),
-      const Radius.circular(22),
-    );
-    canvas.drawRRect(
-      bandRect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF3A3A3D), Color(0xFF1B1B1D)],
-        ).createShader(bandRect.outerRect),
-    );
-
-    // Pod.
-    final podRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: c, width: 92, height: 60),
-      const Radius.circular(22),
-    );
-    canvas.drawRRect(
-      podRect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF58585C), Color(0xFF232325)],
-        ).createShader(podRect.outerRect),
-    );
-    canvas.drawRRect(
-      podRect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..color = Colors.white.withValues(alpha: 0.12),
-    );
-
-    // Status light.
-    final led = 0.35 + 0.65 * pulse;
-    canvas.drawCircle(
-      c,
-      9,
-      Paint()
-        ..color = accent.withValues(alpha: 0.5 * led)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
-    );
-    canvas.drawCircle(
-      c,
-      3.5,
-      Paint()..color = accent.withValues(alpha: led),
+        ]).createShader(Rect.fromCircle(center: c, radius: 130)),
     );
   }
 
   @override
-  bool shouldRepaint(covariant AirPainter old) =>
-      old.t != t || old.accent != accent;
+  bool shouldRepaint(covariant _AirPainter old) => old.t != t || old.color != color;
 }
