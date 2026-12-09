@@ -5,6 +5,7 @@ import 'device_screen.dart';
 import 'home_screen.dart';
 import 'rules_screen.dart';
 import 'services.dart';
+import 'splash_screen.dart';
 import 'theme.dart';
 
 void main() {
@@ -20,7 +21,30 @@ class AirRingApp extends StatelessWidget {
         title: 'Air Ring',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
-        home: const Shell(),
+        home: const Root(),
+      );
+}
+
+/// Shows the Fitbit Air splash once, then the app.
+class Root extends StatefulWidget {
+  const Root({super.key});
+
+  @override
+  State<Root> createState() => _RootState();
+}
+
+class _RootState extends State<Root> {
+  bool splashDone = false;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 450),
+        child: splashDone
+            ? const Shell(key: ValueKey('shell'))
+            : SplashScreen(
+                key: const ValueKey('splash'),
+                onDone: () => setState(() => splashDone = true),
+              ),
       );
 }
 
@@ -61,9 +85,9 @@ class _ShellState extends State<Shell> {
         onDestinationSelected: (i) => setState(() => tab = i),
         destinations: const [
           NavigationDestination(
-            icon: Icon(CupertinoIcons.chart_pie_fill),
-            selectedIcon: Icon(CupertinoIcons.chart_pie_fill,
-                color: AirColors.move),
+            icon: Icon(CupertinoIcons.circle_circle),
+            selectedIcon:
+                Icon(CupertinoIcons.circle_circle, color: AirColors.move),
             label: 'Rings',
           ),
           NavigationDestination(

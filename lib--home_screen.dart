@@ -89,12 +89,10 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               _relayCard(),
-              if (state.healthError != null || s.errors.isNotEmpty)
+              if (state.healthError != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: SelectableText(
-                      [if (state.healthError != null) state.healthError!, ...s.errors]
-                          .join('\n'),
+                  child: Text(state.healthError!,
                       style: const TextStyle(
                           color: AirColors.textDim, fontSize: 12)),
                 ),
@@ -115,9 +113,16 @@ class HomeScreen extends StatelessWidget {
               const SizedBox(width: 12),
               const Expanded(
                 child: Text(
-                  'Sign in to Google Health (Device tab) to fill your rings.',
+                  'Allow Health Connect to fill your rings.',
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
+              ),
+              FilledButton(
+                onPressed: state.connectHealth,
+                style: FilledButton.styleFrom(
+                    backgroundColor: AirColors.steps,
+                    foregroundColor: Colors.black),
+                child: const Text('Connect'),
               ),
             ],
           ),
@@ -194,7 +199,11 @@ class HomeScreen extends StatelessWidget {
         ),
       );
 
-  Widget _relayCard() => AirCard(
+  Widget _relayCard() {
+    final enabled = knownApps
+        .where((a) => (state.rules.appPulses[a.package] ?? 0) > 0)
+        .toList();
+    return AirCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -220,15 +229,48 @@ class HomeScreen extends StatelessWidget {
                 Switch(value: state.relayOn, onChanged: state.setRelay),
               ],
             ),
+            if (enabled.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final a in enabled)
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: a.color.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(a.icon, size: 16, color: a.color),
+                    ),
+                ],
+              ),
+            ],
             if (state.recent.isNotEmpty) const SizedBox(height: 12),
             for (final r in state.recent.take(4))
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration:
+                          BoxDecoration(color: r.color, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        r.title.isEmpty ? r.app : '${r.app} · ${r.title}',
+                      child: Text.rich(
+                        TextSpan(children: [
+                          TextSpan(
+                            text: r.app,
+                            style: TextStyle(
+                                color: r.color, fontWeight: FontWeight.w700),
+                          ),
+                          if (r.title.isNotEmpty) TextSpan(text: ' · ${r.title}'),
+                        ]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 13),
@@ -244,5 +286,6 @@ class HomeScreen extends StatelessWidget {
               ),
           ],
         ),
-      );
+    );
+  }
 }

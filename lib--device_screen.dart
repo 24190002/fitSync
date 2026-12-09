@@ -1,7 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import 'google_health.dart';
 import 'services.dart';
 import 'theme.dart';
 
@@ -15,33 +14,6 @@ class DeviceScreen extends StatefulWidget {
 
 class _DeviceScreenState extends State<DeviceScreen> {
   bool ringing = false;
-  final idCtl = TextEditingController();
-  final secretCtl = TextEditingController();
-  final urlCtl = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    widget.state.addListener(_fill);
-    _fill();
-  }
-
-  void _fill() {
-    final gh = widget.state.gh;
-    if (idCtl.text.isEmpty && gh.clientId.isNotEmpty) idCtl.text = gh.clientId;
-    if (secretCtl.text.isEmpty && gh.clientSecret.isNotEmpty) {
-      secretCtl.text = gh.clientSecret;
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.state.removeListener(_fill);
-    idCtl.dispose();
-    secretCtl.dispose();
-    urlCtl.dispose();
-    super.dispose();
-  }
 
   Future<void> _ring() async {
     setState(() => ringing = true);
@@ -52,16 +24,6 @@ class _DeviceScreenState extends State<DeviceScreen> {
     }
     if (mounted) setState(() => ringing = false);
   }
-
-  InputDecoration _field(String label) => InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: AirColors.surface2,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -110,126 +72,16 @@ class _DeviceScreenState extends State<DeviceScreen> {
                 _row(
                   CupertinoIcons.heart_fill,
                   AirColors.heart,
-                  'Google Health',
-                  s.healthReady ? 'Signed in' : 'Not signed in',
+                  'Health Connect',
+                  s.healthReady ? 'Connected' : 'Allow access to steps, heart rate and sleep',
                   trailing: s.healthReady
                       ? const Icon(CupertinoIcons.checkmark_circle_fill,
                           color: AirColors.exercise)
-                      : null,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          AirCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Google Health sign-in',
-                    style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                const Text(
-                  'Paste the OAuth client ID and secret from your Google Cloud project. Register this redirect URI on the client:',
-                  style: TextStyle(color: AirColors.textDim, fontSize: 13),
-                ),
-                const SizedBox(height: 6),
-                const SelectableText(
-                  GoogleHealthClient.redirectUri,
-                  style: TextStyle(
-                      color: AirColors.steps, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: idCtl,
-                  decoration: _field('Client ID'),
-                  autocorrect: false,
-                  enableSuggestions: false,
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: secretCtl,
-                  decoration: _field('Client secret'),
-                  obscureText: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: s.ghBusy
-                            ? null
-                            : () async {
-                                await s.saveGhCredentials(
-                                    idCtl.text, secretCtl.text);
-                                await s.signInGoogle();
-                              },
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AirColors.steps,
-                          foregroundColor: Colors.black,
-                          minimumSize: const Size.fromHeight(48),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
+                      : TextButton(
+                          onPressed: s.connectHealth,
+                          child: const Text('Connect'),
                         ),
-                        child: Text(s.ghBusy
-                            ? 'Working...'
-                            : (s.healthReady ? 'Step 1: open Google again' : 'Step 1: open Google sign-in')),
-                      ),
-                    ),
-                    if (s.healthReady) ...[
-                      const SizedBox(width: 10),
-                      OutlinedButton(
-                        onPressed: s.signOutGoogle,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 48),
-                          foregroundColor: AirColors.heart,
-                          side: const BorderSide(color: AirColors.heart),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                        ),
-                        child: const Text('Sign out'),
-                      ),
-                    ],
-                  ],
                 ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Step 2: after you approve, the browser lands on google.com. Tap the address bar, select all, copy, paste it here and tap Finish. Do it within a few minutes.',
-                  style: TextStyle(color: AirColors.textDim, fontSize: 13),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: urlCtl,
-                  decoration: _field('Pasted browser address'),
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  maxLines: 2,
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton(
-                  onPressed: () async {
-                    final text = urlCtl.text;
-                    await s.saveGhCredentials(idCtl.text, secretCtl.text);
-                    await s.finishWithUrl(text);
-                    urlCtl.clear();
-                  },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AirColors.exercise,
-                    side: const BorderSide(color: AirColors.exercise),
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: const Text('Finish sign-in'),
-                ),
-                if (s.healthError != null) ...[
-                  const SizedBox(height: 10),
-                  SelectableText(s.healthError!,
-                      style: const TextStyle(
-                          color: AirColors.heart, fontSize: 12)),
-                ],
               ],
             ),
           ),
