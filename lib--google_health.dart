@@ -34,7 +34,7 @@ class GhSnapshot {
 /// Talks to the Google Health API (v4) with a personal OAuth client.
 class GoogleHealthClient {
   static const redirectPort = 8765;
-  static const redirectUri = 'http://127.0.0.1:8765/';
+  static const redirectUri = 'https://www.google.com';
   static const _base = 'https://health.googleapis.com/v4';
   static const _scopes = [
     'https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly',
@@ -93,74 +93,26 @@ class GoogleHealthClient {
     return List.generate(n, (_) => chars[r.nextInt(chars.length)]).join();
   }
 
-  /// Opens the system browser for Google sign-in and catches the redirect on
-  /// a loopback server inside the app.
+  /// Step 1: opens the system browser for Google sign-in. After approval
+  /// Google lands on google.com with the sign-in code in the address bar;
+  /// the user pastes that address into the app (completeWithUrl, step 2).
   Future<void> signIn() async {
     if (!hasCredentials) {
       throw HealthApiException('Enter your client ID and client secret first.');
     }
-    final state = _randomString(24);
-
-    HttpServer server;
-    try {
-      server = await HttpServer.bind(InternetAddress.loopbackIPv4, redirectPort);
-    } catch (e) {
-      throw HealthApiException('Could not listen on port $redirectPort: $e');
-    }
-    _server = server;
-
-    try {
-      final codeFuture = () async {
-        await for (final req in server) {
-          final q = req.uri.queryParameters;
-          if (!q.containsKey('code') && !q.containsKey('error')) {
-            req.response.statusCode = 404;
-            await req.response.close();
-            continue;
-          }
-          final ok = q.containsKey('code');
-          req.response.headers.contentType = ContentType.html;
-          req.response.write(
-            '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
-            '<body style="font-family:sans-serif;background:#000;color:#fff;text-align:center;padding-top:20vh">'
-            '<h2>${ok ? 'Signed in. Return to Air Ring.' : 'Sign-in failed.'}</h2></body></html>',
-          );
-          await req.response.close();
-          if (q['state'] != state) {
-            throw HealthApiException('Sign-in state mismatch.');
-          }
-          if (!ok) {
-            throw HealthApiException('Google returned: ${q['error']}');
-          }
-          return q['code']!;
-        }
-        throw HealthApiException('Sign-in was cancelled.');
-      }();
-
-      final authUri = Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
-        'client_id': clientId,
-        'redirect_uri': redirectUri,
-        'response_type': 'code',
-        'scope': _scopes.join(' '),
-        'access_type': 'offline',
-        'prompt': 'consent',
-        'state': state,
-      });
-      final launched =
-          await launchUrl(authUri, mode: LaunchMode.externalApplication);
-      if (!launched) {
-        throw HealthApiException('Could not open the browser.');
-      }
-
-      final code = await codeFuture.timeout(
-        const Duration(minutes: 5),
-        onTimeout: () => throw HealthApiException('Sign-in timed out.'),
-      );
-
-      await _exchangeCode(code);
-    } finally {
-      _server = null;
-      await server.close(force: true);
+    final authUri = Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
+      'client_id': clientId,
+      'redirect_uri': redirectUri,
+      'response_type': 'code',
+      'scope': _scopes.join(' '),
+      'access_type': 'offline',
+      'prompt': 'consent',
+      'state': _randomString(16),
+    });
+    final launched =
+        await launchUrl(authUri, mode: LaunchMode.externalApplication);
+    if (!launched) {
+      throw HealthApiException('Could not open the browser.');
     }
   }
 

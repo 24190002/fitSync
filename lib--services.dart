@@ -239,26 +239,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> signInGoogle() async {
-    final before = gh.refreshToken;
-    ghBusy = true;
     healthError = null;
-    notifyListeners();
     try {
       await gh.signIn();
     } catch (e) {
-      if (gh.refreshToken != null && gh.refreshToken != before) {
-        // Finished by pasting the browser address; that path refreshes data.
-        ghBusy = false;
-        notifyListeners();
-        return;
-      }
       healthError = e.toString();
-      ghBusy = false;
-      notifyListeners();
-      return;
     }
-    ghBusy = false;
-    await refreshHealth();
+    notifyListeners();
   }
 
   Future<void> finishWithUrl(String url) async {

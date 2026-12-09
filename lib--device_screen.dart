@@ -175,7 +175,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
                         ),
                         child: Text(s.ghBusy
                             ? 'Working...'
-                            : (s.healthReady ? 'Sign in again' : 'Sign in with Google')),
+                            : (s.healthReady ? 'Step 1: open Google again' : 'Step 1: open Google sign-in')),
                       ),
                     ),
                     if (s.healthReady) ...[
@@ -196,7 +196,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
                 ),
                 const SizedBox(height: 16),
                 const Text(
-                  'If the browser ends on "site can\'t be reached", copy its full address from the address bar, paste it here and tap Finish.',
+                  'Step 2: after you approve, the browser lands on google.com. Tap the address bar, select all, copy, paste it here and tap Finish. Do it within a few minutes.',
                   style: TextStyle(color: AirColors.textDim, fontSize: 13),
                 ),
                 const SizedBox(height: 10),
