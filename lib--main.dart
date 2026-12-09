@@ -85,9 +85,9 @@ class _ShellState extends State<Shell> {
         onDestinationSelected: (i) => setState(() => tab = i),
         destinations: const [
           NavigationDestination(
-            icon: Icon(CupertinoIcons.circle_circle),
+            icon: Icon(CupertinoIcons.chart_pie_fill),
             selectedIcon:
-                Icon(CupertinoIcons.circle_circle, color: AirColors.move),
+                Icon(CupertinoIcons.chart_pie_fill, color: AirColors.move),
             label: 'Rings',
           ),
           NavigationDestination(
