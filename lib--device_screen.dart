@@ -1,33 +1,23 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 
+import 'onboarding.dart';
 import 'services.dart';
 import 'theme.dart';
 
-class DeviceScreen extends StatefulWidget {
-  const DeviceScreen({super.key, required this.state});
+class DeviceScreen extends StatelessWidget {
+  const DeviceScreen({
+    super.key,
+    required this.state,
+    required this.onFindAir,
+  });
   final AppState state;
-
-  @override
-  State<DeviceScreen> createState() => _DeviceScreenState();
-}
-
-class _DeviceScreenState extends State<DeviceScreen> {
-  bool ringing = false;
-
-  Future<void> _ring() async {
-    setState(() => ringing = true);
-    // Strong repeated taps so you can hear it buzz against a hard surface.
-    for (var i = 0; i < 12 && ringing && mounted; i++) {
-      await widget.state.air.buzz(2);
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
-    }
-    if (mounted) setState(() => ringing = false);
-  }
+  final VoidCallback onFindAir;
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.state;
+    final s = state;
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) => ListView(
@@ -36,92 +26,96 @@ class _DeviceScreenState extends State<DeviceScreen> {
           const Padding(
             padding: EdgeInsets.fromLTRB(4, 8, 4, 12),
             child: Text('Device',
-                style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+                style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
           ),
           AirCard(
             child: Column(
               children: [
                 _row(
                   CupertinoIcons.dot_radiowaves_left_right,
-                  AirColors.steps,
                   'Fitbit Air',
-                  s.airPaired
-                      ? 'Paired in Google Health'
-                      : 'Not found. Pair it in Google Health first.',
+                  !s.airChecked
+                      ? 'Not checked yet'
+                      : s.airPaired
+                          ? 'Paired in Google Health'
+                          : 'Not found. Pair it in Google Health first.',
                   trailing: IconButton(
-                    icon: const Icon(CupertinoIcons.refresh,
+                    icon: Icon(CupertinoIcons.refresh,
                         color: AirColors.textDim),
                     onPressed: s.refreshAir,
                   ),
                 ),
-                const Divider(color: AirColors.surface2),
+                Divider(color: AirColors.surface2),
                 _row(
-                  CupertinoIcons.bell_fill,
-                  AirColors.exercise,
-                  'Notification access',
-                  s.notifAccess ? 'Granted' : 'Needed to read notifications',
-                  trailing: s.notifAccess
-                      ? const Icon(CupertinoIcons.checkmark_circle_fill,
-                          color: AirColors.exercise)
-                      : TextButton(
-                          onPressed: s.requestNotificationAccess,
-                          child: const Text('Allow'),
-                        ),
-                ),
-                const Divider(color: AirColors.surface2),
-                _row(
-                  CupertinoIcons.heart_fill,
-                  AirColors.heart,
-                  'Health Connect',
-                  s.healthReady ? 'Connected' : 'Allow access to steps, heart rate and sleep',
-                  trailing: s.healthReady
-                      ? const Icon(CupertinoIcons.checkmark_circle_fill,
-                          color: AirColors.exercise)
-                      : TextButton(
-                          onPressed: s.connectHealth,
-                          child: const Text('Connect'),
-                        ),
+                  CupertinoIcons.battery_75_percent,
+                  'Battery',
+                  s.batteryPct == null
+                      ? 'Tap refresh to read'
+                      : '${s.batteryPct}%${s.charging == true ? ' · charging' : ''}',
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SectionLabel('Permissions'),
+          AirCard(
+            child: Column(
+              children: [
+                _perm(Icons.bluetooth, 'Bluetooth',
+                    s.bleGranted, 'Needed to reach your Air', s.requestBluetooth),
+                Divider(color: AirColors.surface2),
+                _perm(CupertinoIcons.bell_fill, 'Read notifications',
+                    s.notifAccess, 'Needed to see which app sent one',
+                    s.requestNotificationAccess),
+                Divider(color: AirColors.surface2),
+                _perm(CupertinoIcons.app_badge, 'Show notifications',
+                    s.postGranted, 'Lets Air Ring show its status',
+                    s.requestPostNotifications),
+                Divider(color: AirColors.surface2),
+                _perm(CupertinoIcons.phone_fill, 'Phone calls', s.phoneGranted,
+                    'Needed to buzz for calls', s.requestPhone),
+              ],
+            ),
+          ),
+          const SectionLabel('Band colour'),
+          AirCard(child: BandPicker(state: s)),
+          const SizedBox(height: 12),
+          AirCard(
+            onTap: onFindAir,
+            child: Row(
+              children: [
+                Icon(CupertinoIcons.scope, color: AirColors.accent),
+                const SizedBox(width: 14),
+                const Expanded(
+                  child: Text('Find my Air',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                const Icon(CupertinoIcons.chevron_right,
+                    size: 16, color: AirColors.textDim),
+              ],
+            ),
+          ),
+          const SectionLabel('Keep it running'),
           AirCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Find my Air',
-                    style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
                 const Text(
-                  'Strong vibrations for about 30 seconds. The Air has no speaker, so listen near hard surfaces.',
+                  'On Samsung phones, set Air Ring to Unrestricted battery use so Android does not stop it in the background. Open the app settings, then Battery.',
                   style: TextStyle(color: AirColors.textDim, fontSize: 13),
                 ),
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: ringing ? null : _ring,
-                  icon: const Icon(CupertinoIcons.dot_radiowaves_right),
-                  label: Text(ringing ? 'Ringing...' : 'Ring my Air'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AirColors.steps,
-                    foregroundColor: Colors.black,
-                    minimumSize: const Size.fromHeight(50),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
+                const SizedBox(height: 12),
+                AirButton(
+                  label: 'Open app settings',
+                  icon: CupertinoIcons.settings,
+                  outlined: true,
+                  onPressed: openAppSettings,
                 ),
-                if (ringing)
-                  TextButton(
-                    onPressed: () => setState(() => ringing = false),
-                    child: const Text('I found it'),
-                  ),
               ],
             ),
           ),
           const SizedBox(height: 16),
           const Text(
-            'Haptics use an undocumented Bluetooth interface, so a Fitbit Air firmware update could break them.',
+            'Haptics use an unofficial Bluetooth interface, so a Fitbit Air firmware update could break them.',
             style: TextStyle(color: AirColors.textDim, fontSize: 12),
           ),
         ],
@@ -129,18 +123,31 @@ class _DeviceScreenState extends State<DeviceScreen> {
     );
   }
 
-  Widget _row(IconData icon, Color color, String title, String sub,
-          {Widget? trailing}) =>
+  Widget _perm(IconData icon, String title, bool ok, String sub,
+          Future<void> Function() onAllow) =>
+      _row(
+        icon,
+        title,
+        ok ? 'Allowed' : sub,
+        trailing: ok
+            ? const Icon(CupertinoIcons.checkmark_circle_fill,
+                color: AirColors.good)
+            : TextButton(onPressed: onAllow, child: const Text('Allow')),
+      );
+
+  Widget _row(IconData icon, String title, String sub, {Widget? trailing}) =>
       Row(
         children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(width: 12),
+          Icon(icon, color: AirColors.accent, size: 22),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title,
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 14)),
+                const SizedBox(height: 2),
                 Text(sub,
                     style: const TextStyle(
                         color: AirColors.textDim, fontSize: 12)),

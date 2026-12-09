@@ -1,7 +1,7 @@
 name: air_ring
-description: Personal Fitbit Air companion - notification relay and ring dashboard.
+description: Personal Fitbit Air companion - notification and call relay.
 publish_to: "none"
-version: 0.3.0+3
+version: 0.4.0+4
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -11,8 +11,8 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.8
   fitbit_air: ^0.3.0
-  health: ^11.0.0
   notification_listener_service: ^0.3.4
+  permission_handler: ">=11.3.1 <14.0.0"
   shared_preferences: ^2.2.3
 
 dev_dependencies:
@@ -22,3 +22,15 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Sora
+      fonts:
+        - asset: assets/fonts/Sora-Regular.ttf
+        - asset: assets/fonts/Sora-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Sora-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Sora-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Sora-ExtraBold.ttf
+          weight: 800

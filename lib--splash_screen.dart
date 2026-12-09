@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-/// Black splash with a drawn Fitbit Air (screenless pod on a soft band),
+/// Dark splash with a drawn Fitbit Air (screenless pod on a soft band),
 /// haptic ripples pulsing out of it, then the app name.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, required this.onDone});
@@ -61,7 +61,7 @@ class _SplashScreenState extends State<SplashScreen>
                     child: SizedBox(
                       width: 300,
                       height: 260,
-                      child: CustomPaint(painter: _AirPainter(t)),
+                      child: CustomPaint(painter: AirPainter(t, AirColors.accent)),
                     ),
                   ),
                 ),
@@ -85,7 +85,7 @@ class _SplashScreenState extends State<SplashScreen>
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 3,
-                          color: AirColors.steps.withValues(alpha: 0.9),
+                          color: AirColors.accent.withValues(alpha: 0.9),
                         ),
                       ),
                     ],
@@ -100,9 +100,11 @@ class _SplashScreenState extends State<SplashScreen>
   }
 }
 
-class _AirPainter extends CustomPainter {
-  _AirPainter(this.t);
+class AirPainter extends CustomPainter {
+  AirPainter(this.t, this.accent, {this.rippleSpeed = 2.4});
   final double t;
+  final Color accent;
+  final double rippleSpeed;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -110,7 +112,7 @@ class _AirPainter extends CustomPainter {
 
     // Haptic ripples behind the band.
     for (var k = 0; k < 3; k++) {
-      final phase = ((t * 2.4) + k / 3) % 1.0;
+      final phase = ((t * rippleSpeed) + k / 3) % 1.0;
       final r = 46 + phase * 100;
       final a = (1 - phase) * 0.45;
       canvas.drawCircle(
@@ -119,7 +121,7 @@ class _AirPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.5
-          ..color = AirColors.steps.withValues(alpha: a),
+          ..color = accent.withValues(alpha: a),
       );
     }
 
@@ -130,7 +132,7 @@ class _AirPainter extends CustomPainter {
       70,
       Paint()
         ..shader = RadialGradient(colors: [
-          AirColors.steps.withValues(alpha: 0.18 + 0.12 * pulse),
+          accent.withValues(alpha: 0.18 + 0.12 * pulse),
           Colors.transparent,
         ]).createShader(Rect.fromCircle(center: c, radius: 70)),
     );
@@ -178,16 +180,17 @@ class _AirPainter extends CustomPainter {
       c,
       9,
       Paint()
-        ..color = AirColors.steps.withValues(alpha: 0.5 * led)
+        ..color = accent.withValues(alpha: 0.5 * led)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
     );
     canvas.drawCircle(
       c,
       3.5,
-      Paint()..color = AirColors.steps.withValues(alpha: led),
+      Paint()..color = accent.withValues(alpha: led),
     );
   }
 
   @override
-  bool shouldRepaint(covariant _AirPainter old) => old.t != t;
+  bool shouldRepaint(covariant AirPainter old) =>
+      old.t != t || old.accent != accent;
 }

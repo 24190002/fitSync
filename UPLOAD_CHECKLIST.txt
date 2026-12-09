@@ -1,0 +1,18 @@
+AIR RING UPDATE - GitHub steps
+
+1) DELETE in GitHub:
+   - the whole lib/ folder (device_screen, home_screen, main, rings, rules_screen, services, theme)
+     rings.dart MUST go: it uses colours that no longer exist and will break the build.
+   - build.yml in the repo root (the one in .github/workflows/ is the one that runs)
+
+2) UPLOAD to the repo root (same names replace the old ones):
+   REPLACE: lib--main.dart, lib--splash_screen.dart, lib--home_screen.dart, lib--rules_screen.dart,
+            lib--device_screen.dart, lib--services.dart, pubspec.yaml, README.md,
+            android--app--src--main--AndroidManifest.xml,
+            android--app--src--main--kotlin--com--example--air_ring--MainActivity.kt
+   NEW:     lib--theme.dart, lib--onboarding.dart, lib--apps_screen.dart, lib--find_air_screen.dart,
+            lib--pulse_background.dart,
+            assets--fonts--Sora-Regular.ttf, -Medium, -SemiBold, -Bold, -ExtraBold, assets--fonts--OFL.txt
+
+3) Do not upload UPLOAD_CHECKLIST.txt.
+4) After the build: Settings > Apps > Air Ring > Battery > Unrestricted (Samsung).
